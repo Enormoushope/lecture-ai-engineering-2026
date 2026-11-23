@@ -135,7 +135,46 @@ def search(query: str) -> list[dict]:
                    vec_distance_cosine(embedding, ?) AS distance
             FROM chunks ORDER BY distance, page_id LIMIT ?
         """, (sqlite_vec.serialize_float32(vector), RAG_TOP_K))
-        return [dict(row) for row in rows]
+        results = [dict(row) for row in rows]
+    return add_neighbor_pages(results)
+
+
+def add_neighbor_pages(results: list[dict]) -> list[dict]:
+    """各検索結果に、同じ資料内の前後1ページを本文付きで追加する。"""
+    pages = load_pages(RAG_SOURCE)
+    document_pages: dict[str, list[dict]] = defaultdict(list)
+    for page in pages:
+        document_pages[page["document_id"]].append(page)
+
+    positions = {
+        page["page_id"]: (document_id, index)
+        for document_id, document_results in document_pages.items()
+        for index, page in enumerate(document_results)
+    }
+    result_ids = {result["page_id"] for result in results}
+    returned_ids = set(result_ids)
+
+    for result in results:
+        position = positions.get(result["page_id"])
+        if position is None:
+            result["adjacent_pages"] = []
+            continue
+        document_id, index = position
+        neighbors = []
+        for offset, relation in ((-1, "previous"), (1, "next")):
+            neighbor_index = index + offset
+            if not 0 <= neighbor_index < len(document_pages[document_id]):
+                continue
+            neighbor = document_pages[document_id][neighbor_index]
+            if neighbor["page_id"] in returned_ids:
+                continue
+            returned_ids.add(neighbor["page_id"])
+            neighbors.append({
+                "relation": relation,
+                **neighbor,
+            })
+        result["adjacent_pages"] = neighbors
+    return results
 
 
 def search_graph(query: str) -> dict:
@@ -209,3 +248,8 @@ if __name__ == "__main__":
         print(f"タイトル: {result['title']}")
         print(f"ページ: {result['page']}")
         print(f"\n{result['content']}")
+        if result["adjacent_pages"]:
+            print("\n前後1ページ:")
+            for neighbor in result["adjacent_pages"]:
+                print(f"\n- {neighbor['relation']}: {neighbor['title']}（p.{neighbor['page']}）")
+                print(neighbor["content"])
