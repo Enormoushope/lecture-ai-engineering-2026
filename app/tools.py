@@ -81,6 +81,28 @@ def get_lecture_summary(lecture: int) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def make_quiz(lecture: int) -> str:
+    """指定した回の用語集から、定義を見て用語を答える3問クイズを作る。
+
+    クイズを作る依頼では使う。問題と正解をJSONで返す。
+    """
+    glossary = load_glossary()
+    terms = [entry for entry in glossary if entry["lecture"] == lecture]
+    if not terms:
+        available = sorted({entry["lecture"] for entry in glossary})
+        available_text = ", ".join(str(number) for number in available)
+        return f"第{lecture}回のクイズは作れません。用語集がある回: {available_text}"
+
+    questions = [
+        {
+            "question": f"次の説明に当てはまる用語は何ですか？ {entry['definition']}",
+            "answer": entry["term"],
+        }
+        for entry in terms[:3]
+    ]
+    return json.dumps({"lecture": lecture, "questions": questions}, ensure_ascii=False)
+
+
 def search_materials(query: str) -> str:
     """第1〜3回の本講義資料を検索し、関連ページの本文・タイトル・ページ番号を返す。
 
